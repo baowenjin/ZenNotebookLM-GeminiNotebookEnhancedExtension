@@ -1,10 +1,11 @@
 // ==UserScript==
-// @name         Gemini Notebook 无感增强套件 (禁跳底+原位排队+简悦风排版)
+// @name         Gemini & NotebookLM 无感增强套件 (禁跳底+原位排队+简悦风排版)
 // @namespace    http://tampermonkey.net/
-// @version      4.5
-// @description  右下角极简排版入口 + 回答期间原位透明接管（Cmd/Ctrl+Enter 单条入队）+ 点击引用自动放行滚动 + 简悦风排版
+// @version      4.6
+// @description  支持 NotebookLM & Gemini 主站：右下角极简排版入口 + 忙时无感单条排队（Cmd/Ctrl+Enter）+ 点击引用自动放行滚动 + 简悦风排版
 // @match        https://notebooklm.google.com/*
 // @match        https://notebook.google.com/*
+// @match        https://gemini.google.com/*
 // @run-at       document-start
 // @grant        none
 // ==/UserScript==
@@ -35,10 +36,24 @@
         return next;
     };
 
+    const IS_GEMINI_SITE = location.hostname === 'gemini.google.com';
+
     const getNotebookKey = () => {
-        const m = location.pathname.match(/\/notebook\/([^/?#]+)/);
-        return m ? m[1] : (location.pathname || 'root');
+        const p = location.pathname || 'root';
+        const nb = p.match(/\/notebook\/([^/?#]+)/);
+        if (nb) return nb[1];
+        const clean = p.replace(/^\/u\/\d+(?=\/|$)/, '');
+        const gemApp = clean.match(/^\/app\/([^/?#]+)/);
+        if (gemApp) return `gem_${gemApp[1]}`;
+        const gemCustom = clean.match(/^\/gem\/[^/?#]+\/([^/?#]+)/);
+        if (gemCustom) return `gem_${gemCustom[1]}`;
+        return p;
     };
+    const isFreshGeminiScope = (key) => (
+        key === '/' ||
+        /^(\/u\/\d+)?\/app\/?$/.test(key) ||
+        /^(\/u\/\d+)?\/gem\/[^/?#]+\/?$/.test(key)
+    );
     const getQueueStorageKey = () => `${QUEUE_KEY}_${getNotebookKey()}`;
 
     const loadQueueForCurrentNotebook = () => {
@@ -249,7 +264,7 @@
     };
 
     const findChatColumn = () => {
-        const explicit = document.querySelector('chat-panel, .chat-panel');
+        const explicit = document.querySelector('chat-panel, .chat-panel, chat-window');
         if (explicit) return explicit;
         const inputEl = findNativeInput();
         if (!inputEl) return null;
@@ -259,7 +274,10 @@
         while (cur && cur !== document.body && cur !== document.documentElement) {
             const rect = cur.getBoundingClientRect();
             if (rect.top >= 0 && rect.height > 300 && rect.width > 250) {
-                const hasMessages = Boolean(cur.querySelector('labs-tailwind-doc-viewer, .message-text-content, .to-user-container, .messages-container'));
+                const hasMessages = Boolean(cur.querySelector(
+                    'labs-tailwind-doc-viewer, .message-text-content, .to-user-container, .messages-container, ' +
+                    'model-response, user-query, message-content, .markdown, infinite-scroller'
+                ));
                 const parent = cur.parentElement;
                 if (parent) {
                     const siblings = Array.from(parent.children).filter(
@@ -311,9 +329,14 @@
                 .to-user-container,
                 labs-tailwind-doc-viewer,
                 labs-tailwind-structural-element-view-v2,
+                model-response,
+                user-query,
+                .query-text,
+                .response-container-content,
                 [class*="paragraph"],
                 [class*="markdown"],
                 textarea.query-box-input,
+                rich-textarea .ql-editor,
                 [role="textbox"]
             ) {
                 font-size: var(--gn-fs) !important;
@@ -327,6 +350,10 @@
                 .to-user-container,
                 labs-tailwind-doc-viewer,
                 labs-tailwind-structural-element-view-v2,
+                model-response,
+                user-query,
+                .query-text,
+                .markdown,
                 p, li, blockquote, td, th
             ) :where(div, span, a, strong, em, b, i, u, mark)${nonUiExclude} {
                 font-size: inherit !important;
@@ -361,7 +388,11 @@
             .gn-chat-col,
             .gn-chat-col .chat-panel-content,
             .gn-chat-col .messages-container,
-            .gn-chat-col .chat-messages {
+            .gn-chat-col .chat-messages,
+            .gn-chat-col chat-window,
+            .gn-chat-col infinite-scroller,
+            .gn-chat-col .chat-container,
+            .gn-chat-col .conversation-container {
                 background-color: ${pt.bg} !important;
             }
             .gn-chat-col p,
@@ -376,6 +407,11 @@
             .gn-chat-col strong,
             .gn-chat-col em,
             .gn-chat-col .message-text-content,
+            .gn-chat-col .message-content,
+            .gn-chat-col .markdown,
+            .gn-chat-col .query-text,
+            .gn-chat-col model-response,
+            .gn-chat-col user-query,
             .gn-chat-col labs-tailwind-doc-viewer {
                 color: ${pt.text} !important;
             }
@@ -404,13 +440,19 @@
             .gn-chat-col .message-content {
                 background-color: transparent !important;
             }
+            .gn-chat-col .user-query-bubble-with-background {
+                background-color: ${pt.surface} !important;
+            }
             .gn-chat-col textarea.query-box-input,
+            .gn-chat-col rich-textarea .ql-editor,
             .gn-chat-col [role="textbox"] {
                 color: ${pt.text} !important;
             }
             ${cfg.paperTheme === 'dark' ? `
                 .gn-chat-col .query-box,
                 .gn-chat-col .omnibar-container,
+                .gn-chat-col .input-area-container,
+                .gn-chat-col input-area-v2,
                 .gn-chat-col form {
                     background-color: ${pt.surface} !important;
                     border-color: ${pt.border} !important;
@@ -569,7 +611,10 @@
         layoutDirty = false;
 
         chatCol.style.setProperty('max-width', '100%', 'important');
-        const nodes = chatCol.querySelectorAll('div, section, article, form, mat-card, labs-tailwind-doc-viewer');
+        const nodes = chatCol.querySelectorAll(
+            'div, section, article, form, mat-card, labs-tailwind-doc-viewer, ' +
+            'conversation-container, input-container, response-container, chat-window-content'
+        );
 
         for (const node of nodes) {
             if (isOurUI(node)) continue;
@@ -602,6 +647,8 @@
             'textarea.query-box-input',
             '.query-box textarea',
             'chat-panel textarea',
+            'rich-textarea [contenteditable="true"]',
+            'rich-textarea [role="textbox"]',
             '[role="textbox"][contenteditable="true"]',
             'div[contenteditable="true"]',
             'main textarea',
@@ -610,7 +657,7 @@
         const candidates = [];
         for (const sel of selectors) {
             for (const el of document.querySelectorAll(sel)) {
-                if (el.id === 'gn-overlay-input' || isOurUI(el) || !isVisible(el)) continue;
+                if (el.id === 'gn-overlay-input' || el.classList?.contains('ql-clipboard') || isOurUI(el) || !isVisible(el)) continue;
                 const rect = el.getBoundingClientRect();
                 if (rect.width > 150) candidates.push({ el, top: rect.top });
             }
@@ -633,10 +680,31 @@
         return best;
     };
 
+    const getButtonMeta = (btn) => {
+        const icon = btn.querySelector('mat-icon, .mat-icon');
+        const iconMeta = icon
+            ? `${icon.getAttribute('data-mat-icon-name') || ''} ${icon.getAttribute('fonticon') || ''} ${icon.textContent || ''}`
+            : '';
+        return [
+            btn.getAttribute('aria-label') || '',
+            btn.getAttribute('mattooltip') || '',
+            typeof btn.className === 'string' ? btn.className : '',
+            btn.textContent || '',
+            iconMeta
+        ].join(' ');
+    };
+
+    const isStopButton = (btn) => /stop|stop_circle|stop-button|stop-icon|停止生成|停止回答|停止/i.test(getButtonMeta(btn));
+
+    const isNonSubmitButton = (btn) =>
+        isStopButton(btn) ||
+        /mic|microphone|麦克风|语音|upload|attach|add_circle|add_photo|image|工具|tools|menu|more_vert|expand|arrow_drop/i.test(getButtonMeta(btn));
+
     const findSubmitButton = (composerRoot) => {
         if (!composerRoot) return null;
         const selectors = [
             'button.submit-button',
+            'button.send-button',
             'button[type="submit"]',
             'button[aria-label*="Submit" i]',
             'button[aria-label*="Send" i]',
@@ -648,12 +716,12 @@
         ];
         for (const sel of selectors) {
             const btn = composerRoot.querySelector(sel);
-            if (btn && !isOurUI(btn) && isVisible(btn)) return btn;
+            if (btn && !isOurUI(btn) && isVisible(btn) && !isStopButton(btn)) return btn;
         }
         const visibleBtns = Array.from(composerRoot.querySelectorAll('button'))
-            .filter(b => !isOurUI(b) && isVisible(b));
+            .filter(b => !isOurUI(b) && isVisible(b) && !isNonSubmitButton(b));
         for (const b of visibleBtns) {
-            if (/arrow_upward|send|north/i.test((b.textContent || '').trim())) return b;
+            if (/arrow_upward|send|north/i.test(getButtonMeta(b))) return b;
         }
         if (visibleBtns.length > 0) {
             visibleBtns.sort((a, b) => b.getBoundingClientRect().right - a.getBoundingClientRect().right);
@@ -688,7 +756,10 @@
             sel.addRange(range);
             let ok = false;
             try { ok = document.execCommand('insertText', false, value); } catch (_) {}
-            if (!ok || el.textContent.trim() !== value.trim()) {
+            if ((!ok || el.textContent.trim() !== value.trim()) && value === '') {
+                try { document.execCommand('delete', false); } catch (_) {}
+            }
+            if (el.textContent.trim() !== value.trim()) {
                 el.textContent = value;
                 try {
                     el.dispatchEvent(new InputEvent('input', { bubbles: true, cancelable: true, data: value, inputType: 'insertText' }));
@@ -699,21 +770,32 @@
         }
     };
 
+    const isNativeInputLocked = (inputEl) => {
+        if (!inputEl) return false;
+        return Boolean(
+            inputEl.disabled ||
+            inputEl.readOnly ||
+            inputEl.getAttribute('aria-disabled') === 'true' ||
+            inputEl.getAttribute('contenteditable') === 'false'
+        );
+    };
+
     const isNotebookBusy = (inputEl, composerRoot) => {
         if (!inputEl) return true;
-        if (inputEl.disabled || inputEl.readOnly || inputEl.getAttribute('aria-disabled') === 'true') return true;
-        if (inputEl.getAttribute('contenteditable') === 'false') return true;
+        if (isNativeInputLocked(inputEl)) return true;
 
         if (composerRoot) {
             for (const btn of composerRoot.querySelectorAll('button')) {
                 if (!isVisible(btn) || isOurUI(btn)) continue;
-                const label = (btn.getAttribute('aria-label') || '') + ' ' + (btn.textContent || '');
-                if (/stop|stop_circle|停止生成|停止回答|停止/i.test(label)) return true;
+                if (isStopButton(btn)) return true;
             }
         }
 
         const chatCol = findChatColumn() || document.body;
-        for (const sel of ['[role="progressbar"]', 'mat-progress-bar', 'mat-spinner', '.mat-mdc-progress-spinner', '[aria-busy="true"]']) {
+        for (const sel of [
+            '[role="progressbar"]', 'mat-progress-bar', 'mat-spinner', '.mat-mdc-progress-spinner',
+            '[aria-busy="true"]', '.avatar_spinner_animation', 'model-response .pending', '.response-streaming'
+        ]) {
             for (const n of chatCol.querySelectorAll(sel)) {
                 if (!isOurUI(n) && isVisible(n)) return true;
             }
@@ -824,6 +906,20 @@
     const syncNotebookScope = () => {
         const nextKey = getNotebookKey();
         if (nextKey === activeNotebookKey) return;
+
+        // Gemini 新建对话发出首条后，URL 会从 /app 变为 /app/<chatId>，此时保留进行中的队列与状态
+        if (IS_GEMINI_SITE && isFreshGeminiScope(activeNotebookKey) && nextKey.startsWith('gem_') &&
+            (inFlight || isAutoRunning || queue.length > 0)) {
+            const prevStorageKey = `${QUEUE_KEY}_${activeNotebookKey}`;
+            activeNotebookKey = nextKey;
+            saveQueue();
+            try { localStorage.removeItem(prevStorageKey); } catch (_) {}
+            layoutDirty = true;
+            renderUI();
+            applyLayoutScan(true);
+            return;
+        }
+
         activeNotebookKey = nextKey;
         queue = loadQueueForCurrentNotebook();
         inFlight = false;
@@ -1258,10 +1354,9 @@
             busyOverlay.style.display = 'none';
             return;
         }
-        const composerRoot = findComposerRoot(inputEl);
-        const busy = isNotebookBusy(inputEl, composerRoot);
+        const locked = isNativeInputLocked(inputEl);
         const hasDraft = overlayInput.value.trim().length > 0;
-        if (!busy && !hasDraft) {
+        if (!locked && !hasDraft) {
             busyOverlay.style.display = 'none';
             return;
         }
@@ -1291,7 +1386,7 @@
         overlayInput.style.paddingTop = cs.paddingTop || '6px';
         overlayInput.style.paddingBottom = cs.paddingBottom || '6px';
         overlayInput.style.paddingLeft = cs.paddingLeft || '4px';
-        overlayInput.placeholder = busy
+        overlayInput.placeholder = locked
             ? `AI 回答中，可继续输入下一题（${SHORTCUT_LABEL}）`
             : `回答已完成，按 ${SHORTCUT_LABEL} 发送或加入队列`;
 
@@ -1353,8 +1448,7 @@
                 queue.splice(idx, 1);
                 saveQueue();
                 const nativeInput = findNativeInput();
-                const composer = findComposerRoot(nativeInput);
-                const locked = !nativeInput || isNotebookBusy(nativeInput, composer) || ui.busyOverlay.style.display !== 'none';
+                const locked = !nativeInput || isNativeInputLocked(nativeInput) || ui.busyOverlay.style.display !== 'none';
                 if (locked) {
                     const existing = overlayInput.value.trim();
                     overlayInput.value = existing ? `${existing}\n${q}` : q;

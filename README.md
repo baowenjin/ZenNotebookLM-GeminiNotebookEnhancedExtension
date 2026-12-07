@@ -1,6 +1,6 @@
-# ZenNotebookLM (Gemini Notebook 无感增强套件)
+# ZenNotebookLM (Gemini & NotebookLM 无感增强套件)
 
-一款面向 **Google NotebookLM**（`notebooklm.google.com` / `notebook.google.com`）的油猴（Tampermonkey / Violentmonkey）增强脚本。主打**极简无感交互**：防自动跳底、回答期间原位接管排队提问、以及简悦风格的阅读排版与护眼主题。
+一款面向 **Google NotebookLM**（`notebooklm.google.com` / `notebook.google.com`）与 **Gemini 主站**（`gemini.google.com`）的油猴（Tampermonkey / Violentmonkey）增强脚本。主打**极简无感交互**：防自动跳底、忙时无感单条排队、以及简悦风格的阅读排版与护眼主题。
 
 ---
 
@@ -12,13 +12,15 @@
 
 ### 2. 原位无感单条排队（`Cmd/Ctrl + Enter`）
 - **平时零干扰**：空闲且无排队时，页面不显示任何队列悬浮条，右下角仅保留单个极简 **`排版`** 入口。
-- **回答期间原位透明接管**：当官方在 AI 生成回答期间禁用原生输入框时，自动在原生输入框正上方无缝叠一层外观一致的接管框（**完全避开“停止生成”按钮**），让你继续写下一条问题；如果回答结束时接管框里仍有未发送草稿，会保留至你入队或清空后再退出。
+- **双站点智能适配**：
+  - **NotebookLM**（回答期间禁用原生框）：自动在原生输入框正上方无缝叠一层外观一致的透明接管框（**完全避开“停止生成”按钮**），让你继续写下一条问题；回答结束时若接管框仍有未发送草稿，会保留至你入队或清空后再退出。
+  - **Gemini 主站**（回答期间原生框仍可打字）：不额外弹出接管层，直接在原生富文本框中继续输入下一题即可。
 - **符合直觉的按键分工**：
   - **接管框内**：`Cmd/Ctrl + Enter`（或点击右下角 `⌘+↵ 入队` / `Ctrl+↵ 入队` 小胶囊）单条入队；普通 `Enter` 正常换行。
   - **原生框内**：空闲且队列为空时，普通 `Enter` 走原生直接发送，`Cmd/Ctrl + Enter` 入队并立即发送；有排队或回答中时，按 `Enter`、`Cmd/Ctrl + Enter` 或点击原生发送按钮均按顺序追加到队尾，防止插队。
 - **轻量胶囊条与纯清单**：有任务时在原生输入框上方显示单行状态条，支持 **`下一条`**、**`暂停 / 继续`** 与 **`清单(N)`**（快捷键 `Alt + Q`）。展开后的纯清单支持 **`↑` 上移**、**`↓` 下移**、**`编辑`**（回填至当前输入框）、**`删除`** 与 **`清空`**。
-- **按笔记本隔离 + 防丢题保护**：
-  - 队列按 `/notebook/<id>` 独立存储于 `localStorage`，切换笔记本自动隔离、跨标签页同步；刷新页面后未发完的队列默认处于**暂停**状态，避免误发。
+- **按会话/笔记本隔离 + 防丢题保护**：
+  - 队列按笔记本路径（`/notebook/<id>`）或 Gemini 会话路径（`/app/<chatId>`）独立存储于 `localStorage`，在 Gemini 新建对话从 `/app` 跳转到 `/app/<chatId>` 时自动迁移进行中的队列不丢失；刷新页面后未发完的队列默认处于**暂停**状态，避免误发。
   - 发出请求后自动复核输入框与页面变化，若未触发提交则自动放回队首等待重试。
 
 ### 3. 简悦风阅读排版引擎
@@ -38,7 +40,7 @@
 
 1. 在浏览器中安装用户脚本管理器：**[Tampermonkey](https://www.tampermonkey.net/)** 或 **[Violentmonkey](https://violentmonkey.github.io/)**。
 2. 新建脚本，将仓库中的 [ZenNotebookLM-GeminiNotebookEnhancedExtension.js](./ZenNotebookLM-GeminiNotebookEnhancedExtension.js) 全文复制进去并保存（或直接通过 GitHub Raw 链接导入安装）。
-3. 打开或刷新 `https://notebooklm.google.com/` 即可使用。
+3. 打开或刷新 `https://notebooklm.google.com/` 或 `https://gemini.google.com/` 即可使用。
 
 ---
 
@@ -56,6 +58,11 @@
 ---
 
 ## 更新日志
+
+### v4.6
+- 新增 **Gemini 主站（`gemini.google.com`）双站点支持**：适配 `chat-window`、`rich-textarea`、`model-response`、`user-query`、`.send-button` 等组件，统一支持防跳底、排队提问与简悦风排版/护眼底色。
+- 优化接管逻辑：仅在原生输入框被禁用时才显示原位接管框，在 Gemini 主站回答期间保持原生框直接打字，交互更自然。
+- 支持 Gemini 新建对话从 `/app` 跳转到 `/app/<chatId>` 时自动无缝迁移进行中的排队任务。
 
 ### v4.5
 - 新增 **回答期间原位透明接管输入框**：官方禁用原生框时无缝接管输入，`Cmd/Ctrl + Enter` 单条入队，普通 `Enter` 换行，完全避开“停止生成”按钮。

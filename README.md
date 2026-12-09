@@ -44,6 +44,23 @@
 
 ---
 
+## 目录结构与构建
+
+源码按“核心引擎 + 站点适配器”拆分在 `src/` 目录中，使用零外部依赖脚本合并生成根目录的最终油猴单文件：
+
+- `src/core/`：通用核心模块（状态管理、防跳底、简悦风排版引擎、排队状态机、Material 3 浮层 UI）
+- `src/sites/`：站点适配器（`notebooklm.js` 与 `gemini.js`，各自隔离 DOM 选择器、作用域规则与 Gemini 高思考锁定等专属扩展）
+- `src/main.js`：统一生命周期入口
+- `scripts/build.mjs`：合并构建脚本
+
+修改 `src/` 下任意源码后，在仓库根目录执行以下命令即可重新生成 [ZenNotebookLM-GeminiNotebookEnhancedExtension.js](./ZenNotebookLM-GeminiNotebookEnhancedExtension.js)：
+
+```bash
+node scripts/build.mjs
+```
+
+---
+
 ## 快捷键速查
 
 | 快捷键 | 场景 | 作用 |

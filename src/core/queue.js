@@ -56,6 +56,11 @@ const GNQueue = (() => {
 
     const findComposerRoot = (inputEl) => {
         if (!inputEl) return null;
+        const composerSel = (getSite().selectors.composer || []).join(', ');
+        if (composerSel) {
+            const explicit = inputEl.closest(composerSel);
+            if (explicit) return explicit;
+        }
         let cur = inputEl.parentElement;
         let best = cur;
         while (cur && cur !== document.body) {
@@ -68,7 +73,7 @@ const GNQueue = (() => {
     };
 
     const getButtonMeta = (btn) => {
-        const icon = btn.querySelector('mat-icon, .mat-icon');
+        const icon = btn.querySelector('mat-icon, .mat-icon, .material-symbols-outlined, .material-symbols-rounded');
         const iconMeta = icon
             ? `${icon.getAttribute('data-mat-icon-name') || ''} ${icon.getAttribute('fonticon') || ''} ${icon.textContent || ''}`
             : '';
@@ -169,12 +174,15 @@ const GNQueue = (() => {
 
         const chatCol = findChatColumn() || document.body;
         const busySelectors = [...SHARED_BUSY_SELECTORS, ...(getSite().selectors.busy || [])];
-        for (const sel of busySelectors) {
-            for (const n of chatCol.querySelectorAll(sel)) {
-                if (!isOurUI(n) && isVisible(n)) return true;
+        const roots = (composerRoot && !chatCol.contains(composerRoot)) ? [chatCol, composerRoot] : [chatCol];
+        for (const root of roots) {
+            for (const sel of busySelectors) {
+                for (const n of root.querySelectorAll(sel)) {
+                    if (!isOurUI(n) && isVisible(n)) return true;
+                }
             }
         }
-        return false;
+        return Boolean(getSite().isBusy?.(inputEl, composerRoot));
     };
 
     let observedRoot = null;
@@ -425,11 +433,19 @@ const GNQueue = (() => {
 
             const composerRoot = findComposerRoot(nativeInput);
             const isModEnter = e.metaKey || e.ctrlKey;
+            if (!isModEnter && getSite().plainEnterSubmits === false) return;
+
             const hasQueueOrBusy = state.inFlight || state.queue.length > 0 || isSiteBusy(nativeInput, composerRoot);
 
-            // 空闲且队列为空时：普通 Enter 走原生发送；Cmd/Ctrl+Enter 或有队列/忙时均入队
-            if (!hasQueueOrBusy && !isModEnter) {
-                setTimeout(() => GNUI.syncBusyOverlay(), 120);
+            // 统一只用 Cmd/Ctrl+Enter 入队；普通 Enter 在 Enter 发送型站点空闲时走原生，忙/排队时仅拦住防插队
+            if (!isModEnter) {
+                if (!hasQueueOrBusy) {
+                    setTimeout(() => GNUI.syncBusyOverlay(), 120);
+                } else {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    e.stopImmediatePropagation();
+                }
                 return;
             }
 

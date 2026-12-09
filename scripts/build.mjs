@@ -17,6 +17,7 @@ const moduleOrder = [
     'src/core/ui.js',
     'src/sites/notebooklm.js',
     'src/sites/gemini.js',
+    'src/sites/aistudio.js',
     'src/main.js'
 ];
 

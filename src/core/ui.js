@@ -1,6 +1,6 @@
 const GNUI = (() => {
     const { SHORTCUT_LABEL, el, svgIcon, createSwitch, resolveOpaqueBg } = GNUtils;
-    const { state, getSite, getDefaultCfg, saveCfg, saveQueue } = GNState;
+    const { state, getSite, hasFeature, getDefaultCfg, saveCfg, saveQueue } = GNState;
     const { PAPER_THEMES, getTheme, findChatColumn, syncStyles, applyWidthOnly, applyLayoutScan } = GNTypography;
     const {
         findNativeInput,
@@ -98,158 +98,167 @@ const GNUI = (() => {
             return row;
         };
 
-        // 1. 版心宽度开关 + 连续调节滑块
-        popover.appendChild(mkRow('自定义宽度', '调节页面左右留白', createSwitch(state.cfg.wide, (v) => {
-            state.cfg.wide = v; saveCfg(); applyLayoutScan(true); renderUI({ popover: true });
-        }, T)));
+        const enableTypo = hasFeature('typography');
+        const enableScroll = hasFeature('scrollLock');
 
-        if (state.cfg.wide) {
-            const sliderRow = el('div', {
+        if (enableTypo) {
+            // 1. 版心宽度开关 + 连续调节滑块
+            popover.appendChild(mkRow('自定义宽度', '调节页面左右留白', createSwitch(state.cfg.wide, (v) => {
+                state.cfg.wide = v; saveCfg(); applyLayoutScan(true); renderUI({ popover: true });
+            }, T)));
+
+            if (state.cfg.wide) {
+                const sliderRow = el('div', {
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    padding: '2px 4px 8px'
+                });
+                const slider = el('input', {
+                    flex: '1',
+                    cursor: 'pointer',
+                    accentColor: T.accent,
+                    height: '4px',
+                    margin: '0'
+                });
+                slider.type = 'range';
+                slider.min = '55';
+                slider.max = '100';
+                slider.step = '1';
+                slider.value = String(state.cfg.widthPct);
+
+                const pctLabel = el('span', {
+                    fontSize: '11.5px',
+                    color: T.subtext,
+                    minWidth: '34px',
+                    textAlign: 'right'
+                }, `${state.cfg.widthPct}%`);
+
+                // 拖动滑块时只更新已标记容器的宽度，不重绘弹窗DOM，保证丝滑
+                slider.oninput = () => {
+                    state.cfg.widthPct = Number(slider.value);
+                    pctLabel.textContent = `${state.cfg.widthPct}%`;
+                    applyWidthOnly(findChatColumn(), false);
+                };
+                slider.onchange = () => {
+                    saveCfg();
+                    lastDockPosKey = '';
+                    positionDock();
+                };
+
+                sliderRow.appendChild(slider);
+                sliderRow.appendChild(pctLabel);
+                popover.appendChild(sliderRow);
+            }
+
+            // 2. 正文字号
+            const stepper = el('div', {
                 display: 'flex',
                 alignItems: 'center',
-                gap: '8px',
-                padding: '2px 4px 8px'
-            });
-            const slider = el('input', {
-                flex: '1',
-                cursor: 'pointer',
-                accentColor: T.accent,
-                height: '4px',
-                margin: '0'
-            });
-            slider.type = 'range';
-            slider.min = '55';
-            slider.max = '100';
-            slider.step = '1';
-            slider.value = String(state.cfg.widthPct);
-
-            const pctLabel = el('span', {
-                fontSize: '11.5px',
-                color: T.subtext,
-                minWidth: '34px',
-                textAlign: 'right'
-            }, `${state.cfg.widthPct}%`);
-
-            // 拖动滑块时只更新已标记容器的宽度，不重绘弹窗DOM，保证丝滑
-            slider.oninput = () => {
-                state.cfg.widthPct = Number(slider.value);
-                pctLabel.textContent = `${state.cfg.widthPct}%`;
-                applyWidthOnly(findChatColumn(), false);
-            };
-            slider.onchange = () => {
-                saveCfg();
-                lastDockPosKey = '';
-                positionDock();
-            };
-
-            sliderRow.appendChild(slider);
-            sliderRow.appendChild(pctLabel);
-            popover.appendChild(sliderRow);
-        }
-
-        // 2. 正文字号
-        const stepper = el('div', {
-            display: 'flex',
-            alignItems: 'center',
-            gap: '2px',
-            background: T.surface,
-            borderRadius: '999px',
-            padding: '2px 4px'
-        });
-        const mkStepBtn = (txt, delta) => {
-            const b = el('button', {
-                width: '24px',
-                height: '24px',
-                borderRadius: '50%',
-                border: 'none',
-                background: 'transparent',
-                color: T.text,
-                cursor: 'pointer',
-                fontSize: '13px'
-            }, txt);
-            b.onclick = () => {
-                state.cfg.fontSize = Math.min(26, Math.max(13, state.cfg.fontSize + delta));
-                saveCfg(); syncStyles(); renderUI({ popover: true });
-            };
-            return b;
-        };
-        stepper.appendChild(mkStepBtn('−', -1));
-        stepper.appendChild(el('span', { fontSize: '12px', minWidth: '34px', textAlign: 'center', color: T.text }, `${state.cfg.fontSize}px`));
-        stepper.appendChild(mkStepBtn('+', 1));
-        popover.appendChild(mkRow('正文字号', '', stepper));
-
-        // 3. 行间呼吸（三档分段胶囊）
-        const mkSegGroup = (items, currentVal, onPick) => {
-            const box = el('div', {
-                display: 'flex',
+                gap: '2px',
                 background: T.surface,
                 borderRadius: '999px',
-                padding: '2px',
-                gap: '2px'
+                padding: '2px 4px'
             });
-            for (const [key, label] of items) {
-                const active = key === currentVal;
+            const mkStepBtn = (txt, delta) => {
                 const b = el('button', {
+                    width: '24px',
+                    height: '24px',
+                    borderRadius: '50%',
                     border: 'none',
-                    borderRadius: '999px',
-                    padding: '3px 8px',
-                    fontSize: '11.5px',
+                    background: 'transparent',
+                    color: T.text,
                     cursor: 'pointer',
-                    fontWeight: active ? '600' : '400',
-                    background: active ? T.bg : 'transparent',
-                    color: active ? T.accent : T.subtext,
-                    boxShadow: active ? '0 1px 3px rgba(0,0,0,0.1)' : 'none'
-                }, label);
-                b.onclick = () => onPick(key);
-                box.appendChild(b);
-            }
-            return box;
-        };
-
-        popover.appendChild(mkRow('行间呼吸', '', mkSegGroup(
-            [['compact', '紧凑'], ['normal', '标准'], ['loose', '宽松']],
-            state.cfg.lineSpacing,
-            (k) => { state.cfg.lineSpacing = k; saveCfg(); syncStyles(); renderUI({ popover: true }); }
-        )));
-
-        // 4. 正文字体
-        popover.appendChild(mkRow('正文字体', '', mkSegGroup(
-            [['sans', '黑体'], ['serif', '书卷宋体']],
-            state.cfg.fontFamily,
-            (k) => { state.cfg.fontFamily = k; saveCfg(); syncStyles(); renderUI({ popover: true }); }
-        )));
-
-        // 5. 护眼底色小圆点
-        const swatchBox = el('div', { display: 'flex', alignItems: 'center', gap: '7px' });
-        for (const [key, info] of Object.entries(PAPER_THEMES)) {
-            const active = state.cfg.paperTheme === key;
-            const dot = el('button', {
-                width: '20px',
-                height: '20px',
-                borderRadius: '50%',
-                padding: '0',
-                cursor: 'pointer',
-                background: info.swatch,
-                border: active ? `2px solid ${T.accent}` : `1px solid ${T.border}`,
-                boxShadow: active ? `0 0 0 2px ${T.accentBg}` : 'none'
-            });
-            dot.title = info.label;
-            dot.onclick = () => {
-                state.cfg.paperTheme = key;
-                saveCfg();
-                syncStyles();
-                renderUI({ popover: true });
+                    fontSize: '13px'
+                }, txt);
+                b.onclick = () => {
+                    state.cfg.fontSize = Math.min(26, Math.max(13, state.cfg.fontSize + delta));
+                    saveCfg(); syncStyles(); renderUI({ popover: true });
+                };
+                return b;
             };
-            swatchBox.appendChild(dot);
-        }
-        popover.appendChild(mkRow('阅读底色', '', swatchBox));
+            stepper.appendChild(mkStepBtn('−', -1));
+            stepper.appendChild(el('span', { fontSize: '12px', minWidth: '34px', textAlign: 'center', color: T.text }, `${state.cfg.fontSize}px`));
+            stepper.appendChild(mkStepBtn('+', 1));
+            popover.appendChild(mkRow('正文字号', '', stepper));
 
-        popover.appendChild(el('div', { height: '1px', background: T.border, margin: '6px 0' }));
+            // 3. 行间呼吸（三档分段胶囊）
+            const mkSegGroup = (items, currentVal, onPick) => {
+                const box = el('div', {
+                    display: 'flex',
+                    background: T.surface,
+                    borderRadius: '999px',
+                    padding: '2px',
+                    gap: '2px'
+                });
+                for (const [key, label] of items) {
+                    const active = key === currentVal;
+                    const b = el('button', {
+                        border: 'none',
+                        borderRadius: '999px',
+                        padding: '3px 8px',
+                        fontSize: '11.5px',
+                        cursor: 'pointer',
+                        fontWeight: active ? '600' : '400',
+                        background: active ? T.bg : 'transparent',
+                        color: active ? T.accent : T.subtext,
+                        boxShadow: active ? '0 1px 3px rgba(0,0,0,0.1)' : 'none'
+                    }, label);
+                    b.onclick = () => onPick(key);
+                    box.appendChild(b);
+                }
+                return box;
+            };
+
+            popover.appendChild(mkRow('行间呼吸', '', mkSegGroup(
+                [['compact', '紧凑'], ['normal', '标准'], ['loose', '宽松']],
+                state.cfg.lineSpacing,
+                (k) => { state.cfg.lineSpacing = k; saveCfg(); syncStyles(); renderUI({ popover: true }); }
+            )));
+
+            // 4. 正文字体
+            popover.appendChild(mkRow('正文字体', '', mkSegGroup(
+                [['sans', '黑体'], ['serif', '书卷宋体']],
+                state.cfg.fontFamily,
+                (k) => { state.cfg.fontFamily = k; saveCfg(); syncStyles(); renderUI({ popover: true }); }
+            )));
+
+            // 5. 护眼底色小圆点
+            const swatchBox = el('div', { display: 'flex', alignItems: 'center', gap: '7px' });
+            for (const [key, info] of Object.entries(PAPER_THEMES)) {
+                const active = state.cfg.paperTheme === key;
+                const dot = el('button', {
+                    width: '20px',
+                    height: '20px',
+                    borderRadius: '50%',
+                    padding: '0',
+                    cursor: 'pointer',
+                    background: info.swatch,
+                    border: active ? `2px solid ${T.accent}` : `1px solid ${T.border}`,
+                    boxShadow: active ? `0 0 0 2px ${T.accentBg}` : 'none'
+                });
+                dot.title = info.label;
+                dot.onclick = () => {
+                    state.cfg.paperTheme = key;
+                    saveCfg();
+                    syncStyles();
+                    renderUI({ popover: true });
+                };
+                swatchBox.appendChild(dot);
+            }
+            popover.appendChild(mkRow('阅读底色', '', swatchBox));
+
+            if (enableScroll) {
+                popover.appendChild(el('div', { height: '1px', background: T.border, margin: '6px 0' }));
+            }
+        }
 
         // 6. 防跳底开关
-        popover.appendChild(mkRow('禁止自动跳底', '点击引用编号时自动临时放行', createSwitch(state.cfg.scrollLock, (v) => {
-            state.cfg.scrollLock = v; saveCfg(); syncStyles(); renderUI({ popover: true });
-        }, T)));
+        if (enableScroll) {
+            popover.appendChild(mkRow('禁止自动跳底', '点击引用编号时自动临时放行', createSwitch(state.cfg.scrollLock, (v) => {
+                state.cfg.scrollLock = v; saveCfg(); syncStyles(); renderUI({ popover: true });
+            }, T)));
+        }
 
         // 7. 站点专属扩展设置项
         site.renderSettings?.({ popover, mkRow, createSwitch, T, state, saveCfg, renderUI });
@@ -391,14 +400,16 @@ const GNUI = (() => {
             statusBar, statusDot, statusText, nextBtn, toggleRunBtn, drawerToggleBtn
         } = ui;
 
-        cornerPill.style.background = T.bg;
-        cornerPill.style.borderColor = T.border;
-        cornerPill.style.boxShadow = T.shadow;
-        tuneBtn.style.color = state.isSettingsOpen ? T.accent : T.subtext;
+        if (cornerPill && tuneBtn && popover) {
+            cornerPill.style.background = T.bg;
+            cornerPill.style.borderColor = T.border;
+            cornerPill.style.boxShadow = T.shadow;
+            tuneBtn.style.color = state.isSettingsOpen ? T.accent : T.subtext;
 
-        popover.style.display = state.isSettingsOpen ? 'flex' : 'none';
-        if (state.isSettingsOpen && opts.popover) {
-            renderPopoverContent(popover, T);
+            popover.style.display = state.isSettingsOpen ? 'flex' : 'none';
+            if (state.isSettingsOpen && opts.popover) {
+                renderPopoverContent(popover, T);
+            }
         }
 
         const showDock = state.queue.length > 0 || state.inFlight;
@@ -456,51 +467,58 @@ const GNUI = (() => {
 
     const ensureUI = () => {
         syncStyles();
-        if (!document.body || document.getElementById('gn-corner-pill')) return;
+        if (!document.body || document.getElementById('gn-queue-dock')) return;
 
-        // 右下角仅保留极简“排版”入口
-        const cornerPill = el('div', {
-            position: 'fixed',
-            bottom: '76px',
-            right: '20px',
-            zIndex: '2147483640',
-            display: 'flex',
-            alignItems: 'center',
-            padding: '3px 6px',
-            borderRadius: '999px',
-            border: '1px solid'
-        });
-        cornerPill.id = 'gn-corner-pill';
+        const showCornerSettings = hasFeature('typography') || hasFeature('scrollLock');
+        let cornerPill = null;
+        let tuneBtn = null;
+        let popover = null;
 
-        const tuneBtn = el('button', {});
-        tuneBtn.className = 'gn-pill-btn';
-        tuneBtn.title = '简悦风阅读排版与防跳底设置';
-        tuneBtn.appendChild(svgIcon(['M4 21v-7', 'M4 10V3', 'M12 21v-9', 'M12 8V3', 'M20 21v-5', 'M20 12V3', 'M1 14h6', 'M9 8h6', 'M17 16h6'], 14));
-        tuneBtn.appendChild(el('span', {}, '排版'));
-        tuneBtn.onclick = (e) => {
-            e.stopPropagation();
-            state.isSettingsOpen = !state.isSettingsOpen;
-            renderUI({ popover: true });
-        };
+        if (showCornerSettings) {
+            // 右下角仅保留极简“排版”入口
+            cornerPill = el('div', {
+                position: 'fixed',
+                bottom: '76px',
+                right: '20px',
+                zIndex: '2147483640',
+                display: 'flex',
+                alignItems: 'center',
+                padding: '3px 6px',
+                borderRadius: '999px',
+                border: '1px solid'
+            });
+            cornerPill.id = 'gn-corner-pill';
 
-        cornerPill.appendChild(tuneBtn);
-        document.body.appendChild(cornerPill);
+            tuneBtn = el('button', {});
+            tuneBtn.className = 'gn-pill-btn';
+            tuneBtn.title = '简悦风阅读排版与防跳底设置';
+            tuneBtn.appendChild(svgIcon(['M4 21v-7', 'M4 10V3', 'M12 21v-9', 'M12 8V3', 'M20 21v-5', 'M20 12V3', 'M1 14h6', 'M9 8h6', 'M17 16h6'], 14));
+            tuneBtn.appendChild(el('span', {}, '排版'));
+            tuneBtn.onclick = (e) => {
+                e.stopPropagation();
+                state.isSettingsOpen = !state.isSettingsOpen;
+                renderUI({ popover: true });
+            };
 
-        const popover = el('div', {
-            position: 'fixed',
-            bottom: '118px',
-            right: '20px',
-            zIndex: '2147483645',
-            width: '284px',
-            borderRadius: '16px',
-            border: '1px solid',
-            padding: '10px 12px',
-            display: 'none',
-            flexDirection: 'column'
-        });
-        popover.id = 'gn-settings-popover';
-        popover.onclick = (e) => e.stopPropagation();
-        document.body.appendChild(popover);
+            cornerPill.appendChild(tuneBtn);
+            document.body.appendChild(cornerPill);
+
+            popover = el('div', {
+                position: 'fixed',
+                bottom: '118px',
+                right: '20px',
+                zIndex: '2147483645',
+                width: '284px',
+                borderRadius: '16px',
+                border: '1px solid',
+                padding: '10px 12px',
+                display: 'none',
+                flexDirection: 'column'
+            });
+            popover.id = 'gn-settings-popover';
+            popover.onclick = (e) => e.stopPropagation();
+            document.body.appendChild(popover);
+        }
 
         // 原位透明接管层（仅在原生框被官方禁用或有未发草稿时出现，完全避开停止按钮）
         const busyOverlay = el('div', {

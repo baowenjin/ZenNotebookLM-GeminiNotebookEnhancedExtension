@@ -22,7 +22,7 @@
         GNUI.ensureUI();
         site.onTick?.();
         const st = GNState.state;
-        if (st.layoutDirty || !st.lastObservedChatEl || !st.lastObservedChatEl.isConnected) {
+        if (GNState.hasFeature('typography') && (st.layoutDirty || !st.lastObservedChatEl || !st.lastObservedChatEl.isConnected)) {
             GNTypography.applyLayoutScan(false);
         }
         if (st.ui && st.ui.dock.style.display !== 'none') {

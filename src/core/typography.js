@@ -1,6 +1,6 @@
 const GNTypography = (() => {
     const { isOurUI } = GNUtils;
-    const { state, getSite } = GNState;
+    const { state, getSite, hasFeature } = GNState;
 
     const PAPER_THEMES = {
         auto:  { label: '原生', swatch: '#ffffff', bg: null, surface: null, text: null, sub: null, border: null, link: null },
@@ -123,8 +123,10 @@ const GNTypography = (() => {
         if (!style) return;
 
         const site = getSite();
+        const enableTypo = hasFeature('typography');
+        const enableScroll = hasFeature('scrollLock');
         const dark = isDarkTheme();
-        const styleKey = `${site.id}|${state.cfg.scrollLock}|${state.cfg.fontSize}|${state.cfg.lineSpacing}|${state.cfg.fontFamily}|${state.cfg.paperTheme}|${dark}`;
+        const styleKey = `${site.id}|${enableTypo}|${enableScroll}|${state.cfg.scrollLock}|${state.cfg.fontSize}|${state.cfg.lineSpacing}|${state.cfg.fontFamily}|${state.cfg.paperTheme}|${dark}`;
         if (style.textContent && styleKey === state.lastStyleKey) return;
         state.lastStyleKey = styleKey;
 
@@ -134,7 +136,7 @@ const GNTypography = (() => {
         const pt = PAPER_THEMES[state.cfg.paperTheme] || PAPER_THEMES.auto;
         const T = getTheme();
 
-        const anchorCss = state.cfg.scrollLock ? '.gn-chat-col, .gn-chat-col * { overflow-anchor: none !important; }' : '';
+        const anchorCss = (enableScroll && state.cfg.scrollLock) ? '.gn-chat-col, .gn-chat-col * { overflow-anchor: none !important; }' : '';
         const fontFamilyRule = ff.css ? `font-family: ${ff.css} !important;` : '';
         const nonUiExclude = ':not(button):not(button *):not([role="button"]):not([role="button"] *):not(pre):not(pre *):not(code):not(code *):not(mat-icon):not(.mat-icon):not(.material-icons):not(.material-symbols-outlined):not(.material-symbols-rounded):not(svg):not(svg *):not(.citation-marker):not([class*="citation"]):not([class*="chip"]):not([class*="badge"])';
 
@@ -290,7 +292,7 @@ const GNTypography = (() => {
             }
         `;
 
-        style.textContent = anchorCss + typoCss + paperCss + (site.extraCss || '') + uiCss;
+        style.textContent = anchorCss + (enableTypo ? typoCss + paperCss : '') + (site.extraCss || '') + uiCss;
     };
 
     const setWidthOnNode = (node, targetVal) => {
@@ -395,6 +397,10 @@ const GNTypography = (() => {
 
     const applyLayoutScan = (forceWidth = false) => {
         syncStyles();
+        if (!hasFeature('typography')) {
+            state.layoutDirty = false;
+            return;
+        }
         const chatCol = findChatColumn();
         if (!chatCol) return;
 

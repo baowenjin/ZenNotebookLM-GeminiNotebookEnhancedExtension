@@ -17,6 +17,12 @@ const GNState = (() => {
 
     const FALLBACK_SITE = {
         id: 'default',
+        features: {
+            queue: true,
+            typography: true,
+            scrollLock: true
+        },
+        plainEnterSubmits: true,
         defaultCfg: {},
         selectors: {
             chatContainers: [],
@@ -45,6 +51,11 @@ const GNState = (() => {
     };
 
     const getSite = () => activeSite || FALLBACK_SITE;
+
+    const hasFeature = (name) => {
+        const feats = getSite().features;
+        return !feats || feats[name] !== false;
+    };
 
     const getDefaultCfg = () => Object.assign({}, BASE_DEFAULT_CFG, getSite().defaultCfg || {});
 
@@ -131,6 +142,7 @@ const GNState = (() => {
         state,
         registerSite,
         getSite,
+        hasFeature,
         getDefaultCfg,
         loadCfg,
         saveCfg,

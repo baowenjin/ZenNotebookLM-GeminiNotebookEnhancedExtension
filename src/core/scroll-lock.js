@@ -1,6 +1,6 @@
 const GNScroll = (() => {
     const { isOurUI } = GNUtils;
-    const { state, getSite } = GNState;
+    const { state, getSite, hasFeature } = GNState;
 
     const isScrollLocked = () => state.cfg.scrollLock && Date.now() > state.tempUnlockUntil;
 
@@ -19,6 +19,7 @@ const GNScroll = (() => {
     };
 
     const init = () => {
+        if (!hasFeature('scrollLock')) return;
         for (const method of ['scrollIntoView', 'scrollIntoViewIfNeeded', 'scrollTo', 'scroll', 'scrollBy']) {
             const orig = Element.prototype[method];
             if (typeof orig === 'function') {
